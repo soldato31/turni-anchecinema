@@ -575,6 +575,7 @@ function impostazioni(){
       <p class="hint">I turni si salvano in un Gist <b>privato</b> dell'account GitHub dei turni, condiviso dai tecnici: tutti vedono e modificano gli stessi dati. Serve il token di quell'account con il solo permesso <b>gist</b> (github.com → Settings → Developer settings → Personal access tokens → Tokens (classic) → spunta solo «gist»). Va incollato una volta su ogni dispositivo.</p>
       <label class="fld">Token GitHub (resta solo su questo dispositivo)<input type="password" id="s-token" autocomplete="off" placeholder="${C.token?"collegato: incolla per cambiarlo":"ghp_…"}"></label>
       <div class="row"><button type="button" class="btn pri" data-act="stoken">Collega</button>${C.token?`<button type="button" class="btn" data-act="ssync">Sincronizza ora</button><button type="button" class="btn danger" data-act="sout">Scollega questo dispositivo</button>`:""}</div>
+      ${C.owner?`<p style="margin:0">Collegato all'account GitHub <b>${esc(C.owner)}</b>. Tutti i tecnici devono vedere qui lo stesso nome: se è diverso, incolla il token dell'account dei turni.</p>`:""}
       <p class="hint">${C.last?"Ultima sincronizzazione: "+new Date(C.last).toLocaleString("it"):"Mai sincronizzato."}${C.err?" · Problema: "+esc(C.err):""}</p></div>
     <div class="card"><h2>Chi sei</h2>
       <label class="fld">Chi usa questo dispositivo<small>Vale solo qui: su ogni telefono si sceglie una volta.</small><select id="s-io">${TECNICI().map(n=>`<option value="${esc(n)}"${n===IO()?" selected":""}>${esc(nomeCorto(n))}</option>`).join("")}</select></label>
@@ -679,6 +680,7 @@ async function syncNow(quiet){
     if(r.status===404){setSync({gist:""});throw new Error("gist non trovato, riprovo al prossimo giro")}
     if(!r.ok)throw new Error("GitHub "+r.status);
     const g=await r.json(),f=g.files[SYNC_FILE];let remoto=null;
+    if(g.owner&&g.owner.login)setSync({owner:g.owner.login});
     if(f){let t=f.content;if(f.truncated)t=await(await fetch(f.raw_url)).text();try{remoto=JSON.parse(t).data}catch(e){}}
     const M=remoto?unisci(remoto,st):st, sM=JSON.stringify(M);
     const cambiaLocale=sM!==JSON.stringify(st), cambiaRemoto=!remoto||sM!==JSON.stringify(remoto);
@@ -693,7 +695,7 @@ async function syncNow(quiet){
 function syncSoon(){if(!syncCfg().token)return;clearTimeout(syncT);syncT=setTimeout(()=>syncNow(true),2500)}
 function syncChip(t){const C=syncCfg(),e=$("#syncchip");if(!e)return;
   e.className="sync"+(C.token?(C.err?" err":" ok"):"");
-  e.textContent=t||(!C.token?"non collegato":C.err?"problema di sync":C.last?"sincronizzato "+new Date(C.last).toLocaleTimeString("it",{hour:"2-digit",minute:"2-digit"}):"collegato")}
+  e.textContent=t||(!C.token?"non collegato":C.err?"problema di sync":(C.last?"sincronizzato "+new Date(C.last).toLocaleTimeString("it",{hour:"2-digit",minute:"2-digit"}):"collegato")+(C.owner?" · "+C.owner:""))}
 
 /* ---------- eventi ---------- */
 document.addEventListener("click",async e=>{
