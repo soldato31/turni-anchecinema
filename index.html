@@ -427,7 +427,7 @@ function scegliSettimana(now){
 }
 function render(){
   const now=new Date(), L=settimane();
-  $("#titolo").innerHTML=`${nome(IO())} <span>in turno</span>`;
+  $("#titolo").innerHTML=ioLocale()?`${nome(IO())} <span>in turno</span>`:`I tuoi <span>turni</span>`;
   $("#legend").innerHTML=["BARI","NOI","ACQ"].map(badge).join("")+`<span class="badge forse">In forse</span>`;
   $("#next").innerHTML=nextHTML(now);
   if(corrente===null||corrente>=L.length) corrente=scegliSettimana(now);
@@ -675,7 +675,7 @@ document.addEventListener("click",async e=>{
   else if(a==="ssync"){await syncNow();impostazioni()}
   else if(a==="sout"){if(b.dataset.sure){localStorage.removeItem(SYNC_KEY);impostazioni();syncChip();toast("Dispositivo scollegato")}else{b.dataset.sure="1";b.textContent="Tocca di nuovo per scollegare"}}
   else if(a==="scfg"){const tec=$("#s-tec").value.split(",").map(x=>x.trim().toUpperCase()).filter(Boolean);setIo($("#s-io").value);st.cfg={io:st.cfg.io||"SABINO",tecnici:tec,_upd:Date.now()};save();closeSheet();render();toast("Salvato")}
-  else if(a==="chi"){setIo(b.dataset.n);closeSheet();corrente=null;render();toast("Ciao "+nomeCorto(b.dataset.n))}
+  else if(a==="chi"||a==="chinome"){const n=(a==="chi"?b.dataset.n:$("#chi-nome").value.trim()).toUpperCase();if(!n){toast("Scrivi il tuo nome");return}setIo(n);closeSheet();corrente=null;render();toast("Ciao "+nomeCorto(n))}
   else if(a==="copia"){try{await navigator.clipboard.writeText(b.dataset.t);toast("Link copiato")}catch(err){const i=b.previousElementSibling;i.select();toast("Selezionato: copialo")}}
   else if(a==="sgem"){const k=$("#s-gem").value.trim();if(k){setGem({key:k,model:""});toast("Chiave salvata")}closeSheet()}
   else if(a==="export"){const t=payload();try{await navigator.clipboard.writeText(t);toast("Backup copiato")}catch(err){openSheet(sheetHead("Backup")+`<p class="hint">Seleziona tutto e copia.</p><textarea rows="12" class="mono" style="font-size:12px" readonly>${esc(t)}</textarea>`)}}
@@ -688,9 +688,11 @@ $("#statbtn").addEventListener("click",e=>{const p=$("#stats"),apri=p.hidden;p.h
 $("#stats").addEventListener("click",e=>{const b=e.target.closest("button[data-p]");if(b){periodo=b.dataset.p;$("#stats").innerHTML=statsHTML(new Date())}});
 
 function chiedeChiSei(){
-  if(ioLocale()||sheetOpen()||!settimane().length)return;
-  openSheet(`<div class="sheet-h"><h2>Chi sei?</h2></div><p class="hint">Scegli il tuo nome: l'app ti mostra i tuoi turni. Su questo dispositivo te lo chiedo solo ora.</p>
-    <div class="menu">${TECNICI().map(n=>`<button type="button" data-act="chi" data-n="${esc(n)}">${esc(nomeCorto(n))}</button>`).join("")}</div>`);
+  if(ioLocale()||sheetOpen())return;
+  const noti=[...new Set([st.cfg.io,...(st.cfg.tecnici||[])].filter(Boolean).map(x=>x.toUpperCase()))];
+  openSheet(`<div class="sheet-h"><h2>Chi sei?</h2></div><p class="hint">Scegli il tuo nome come sta sul foglio turni: l'app ti mostra i tuoi turni. Su questo dispositivo te lo chiedo solo ora.</p>
+    ${noti.length>1?`<div class="menu">${noti.map(n=>`<button type="button" data-act="chi" data-n="${esc(n)}">${esc(nomeCorto(n))}</button>`).join("")}</div>`:""}
+    <label class="fld">${noti.length>1?"Oppure scrivi il tuo nome":"Il tuo nome"}<div class="row" style="flex-wrap:nowrap"><input id="chi-nome" placeholder="Es. Giulio" autocomplete="given-name"><button type="button" class="btn pri" data-act="chinome">Avanti</button></div></label>`);
 }
 render();
 chiedeChiSei();
