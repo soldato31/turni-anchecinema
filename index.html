@@ -102,6 +102,17 @@ header h1 span{color:var(--accent)}
 .other .events .en{font-weight:500}
 .crew{font-size:13px;color:var(--muted)}
 .crew b{color:var(--ink);font-weight:600}
+.notes{padding:12px 16px;display:flex;flex-direction:column;gap:8px;border-bottom:1px dashed var(--line);background:color-mix(in srgb,var(--accent) 5%,var(--surface))}
+.notes-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.nota{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.nota.per-me{border-color:var(--accent)}
+.nota-top{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px}
+.chip{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:2px 8px;border-radius:99px;background:var(--line);color:var(--ink)}
+.chip.c-att{background:var(--acq-bg);color:var(--acq-ink)}.chip.c-dir{background:var(--noi-bg);color:var(--noi-ink)}.chip.c-tec{background:var(--bari-bg);color:var(--bari-ink)}
+.chip.nuova{background:var(--accent);color:var(--accent-ink)}
+.nota-t{white-space:pre-wrap;font-size:15px}
+.nota-f{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.next .avviso{background:rgba(255,255,255,.92);color:#1d1a1f;border-radius:8px;padding:8px 10px;font-weight:600;font-size:14px;justify-self:start;border:0;cursor:pointer;text-align:left}
 .real{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;border-top:1px dashed var(--line);padding-top:10px}
 .real .done{color:var(--ok);font-weight:600}
 .real .extra{color:var(--warn);font-weight:600}
@@ -228,7 +239,14 @@ const GIORNI=["Domenica","Lunedì","Martedì","Mercoledì","Giovedì","Venerdì"
 const MESI=["gen","feb","mar","apr","mag","giu","lug","ago","set","ott","nov","dic"];
 
 /* ---------- stato ---------- */
-const vuoto=()=>({v:1,_upd:0,cfg:{io:"SABINO",tecnici:["SABINO"],_upd:0},settimane:[],reale:{}});
+const vuoto=()=>({v:1,_upd:0,cfg:{io:"SABINO",tecnici:["SABINO"],_upd:0},settimane:[],reale:{},note:{}});
+/* note tra tecnici: st.note[id]={k:"settimana|giorno",da,per,cat,t,ts,mod,_upd,del} */
+const CAT={att:"Attrezzature",dir:"Direttive",tec:"Tecnica",alt:"Altro"};
+const VISTE_KEY="turni_viste";
+const viste=()=>{try{return new Set(JSON.parse(localStorage.getItem(VISTE_KEY))||[])}catch(e){return new Set()}};
+const segnaViste=ids=>{try{const v=viste();ids.forEach(i=>v.add(i));localStorage.setItem(VISTE_KEY,JSON.stringify([...v].slice(-500)))}catch(e){}};
+const noteDi=(s,i)=>Object.values(st.note||{}).filter(n=>n.k===s.id+"|"+i&&!n.del&&n.t).sort((a,b)=>a.ts-b.ts);
+const quando=ts=>{const d=new Date(ts);return d.getDate()+" "+MESI[d.getMonth()]+" "+pad(d.getHours())+":"+pad(d.getMinutes())};
 let st=(()=>{try{return Object.assign(vuoto(),JSON.parse(localStorage.getItem(KEY))||{})}catch(e){return vuoto()}})();
 function migra(){ // vecchie chiavi "settimana|giorno|blocco" → "PERSONA|settimana|giorno|blocco"
   Object.keys(st.reale||{}).forEach(k=>{if(k.split("|").length===3){st.reale[(st.cfg.io||"SABINO").toUpperCase()+"|"+k]=st.reale[k];delete st.reale[k]}});
@@ -347,8 +365,14 @@ function giornoHTML(s,i,now){
     <div class="row"><span class="label">Pulizie</span><span class="mono">${esc((s.pulizie||[])[i]||"–")}</span></div>
     <div class="row"><span class="label">Staff</span><span style="font-size:13px">${Object.entries(s.persone).map(([n,c])=>{const x=c[i];return x&&x!=="-"&&!/^off$/i.test(x)?nome(n)+' <span class="mono">'+esc(String(x).replace(/@[A-Z,]+/g,"").replace(/\|/g," "))+"</span>":null}).filter(Boolean).join(" · ")}</span></div>
   </div></details>`;
-  return `<article class="day${oggi?" today":""}${fine<now&&!oggi?" past":""}">
-    <div class="dayhead"><h3>${GIORNI[d.getDay()]}</h3><span class="date">${d.getDate()} ${MESI[d.getMonth()]}</span>${oggi?`<span class="tag">Oggi</span>`:""}</div>
+  const V=viste(), NN=noteDi(s,i);
+  const note=`<div class="notes"><div class="notes-h"><span class="label">Note tra tecnici${NN.length?" · "+NN.length:""}</span><button type="button" class="btn sm" data-act="nota" data-k="${esc(s.id+"|"+i)}">+ Scrivi una nota</button></div>
+    ${NN.map(n=>{const nuova=n.da!==IO()&&!V.has(n.id+":"+n._upd), perMe=n.per&&n.per===IO();
+      return `<div class="nota${perMe?" per-me":""}"><div class="nota-top">${nuova?`<span class="chip nuova">Nuova</span>`:""}<span class="chip c-${esc(n.cat||"alt")}">${esc(CAT[n.cat]||"Altro")}</span>${n.per?`<span>per <b>${n.per===IO()?"te":nome(n.per)}</b></span>`:`<span>per tutti</span>`}</div>
+        <div class="nota-t">${esc(n.t)}</div>
+        <div class="nota-f"><span>${n.da===IO()?"Tu":nome(n.da||"?")} · ${quando(n.ts)}${n.mod&&n.mod!==n.da?` · modificata da ${n.mod===IO()?"te":nome(n.mod)}`:""}</span><button type="button" class="btn sm ghost" data-act="nota" data-id="${esc(n.id)}">Modifica</button></div></div>`}).join("")}</div>`;
+  return `<article class="day${oggi?" today":""}${fine<now&&!oggi?" past":""}" id="g-${esc(s.id)}-${i}">
+    <div class="dayhead"><h3>${GIORNI[d.getDay()]}</h3><span class="date">${d.getDate()} ${MESI[d.getMonth()]}</span>${oggi?`<span class="tag">Oggi</span>`:""}</div>${note}
     ${fasciaTecnici(s,i)}${corpo}${tutto}</article>`;
 }
 
@@ -365,7 +389,9 @@ function nextHTML(now){
   const d=n.start, what=[n.b.nota,...evs].filter(Boolean).join(" · ");
   return `<div class="label">${quando}</div><h2>${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}</h2>
     <div class="time mono">${fmt(n.b.da)} – ${fmt(n.b.a)}</div>${badge(n.b.sedi[0])}
-    <div class="what">${esc(what||"Nessun evento segnato in questa fascia")}</div>`;
+    <div class="what">${esc(what||"Nessun evento segnato in questa fascia")}</div>
+    ${(()=>{const NN=noteDi(n.s,n.i);if(!NN.length)return"";const V=viste(),nuove=NN.filter(x=>x.da!==IO()&&!V.has(x.id+":"+x._upd)).length,perMe=NN.filter(x=>x.per===IO()).length;
+      return `<button type="button" class="avviso" data-act="vai" data-g="g-${esc(n.s.id)}-${n.i}">${NN.length===1?"C'è 1 nota":"Ci sono "+NN.length+" note"} per questo giorno${perMe?` (${perMe} per te)`:""}${nuove?` · ${nuove} ${nuove===1?"nuova":"nuove"}`:""} → leggi</button>`})()}`;
 }
 
 /* ---------- statistiche ---------- */
@@ -449,6 +475,7 @@ function render(){
   }
   if(!$("#stats").hidden) $("#stats").innerHTML=statsHTML(now);
   syncChip();
+  programmaViste();
 }
 
 /* ---------- fogli ---------- */
@@ -521,6 +548,24 @@ function apriReale(k,da,a){
     <label class="fld">Nota<textarea id="r-nota" rows="3" placeholder="Es. montato il palco per l'inaugurazione, uscito tardi per il cambio palco">${esc(r.nota||"")}</textarea></label>
     <div class="row"><button type="button" class="btn pri" data-act="rsave" data-k="${esc(k)}">Salva</button>${st.reale[k]?`<button type="button" class="btn danger" data-act="rdel" data-k="${esc(k)}">Cancella</button>`:""}<button type="button" class="btn" data-act="close">Annulla</button></div>`);
 }
+
+/* note tra tecnici */
+function apriNota(id,k){
+  const n=id?st.note[id]:null; k=n?n.k:k;
+  const [wid,gi]=k.split("|"), s=st.settimane.find(x=>x.id===wid), i=+gi, d=s?dataDi(s,i):null;
+  const inTurno=s?TECNICI().filter(t=>t!==IO()&&s.persone[t]&&cella(s.persone[t][i]).stato==="ok"):[];
+  const per=n?(n.per||""):(inTurno.length===1?inTurno[0]:"");
+  openSheet(sheetHead(n?"Modifica nota":"Nuova nota")+`
+    <p class="hint">${d?`Per <b>${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}</b>.`:""} ${inTurno.length?"Tecnici in turno quel giorno: "+inTurno.map(nome).join(", ")+".":"Quel giorno nessun altro tecnico è in turno."} Tutti i tecnici possono leggerla e modificarla.</p>
+    <div class="row"><label class="fld" style="flex:1">Tipo<select id="n-cat">${Object.entries(CAT).map(([c,l])=>`<option value="${c}"${(n?n.cat:"att")===c?" selected":""}>${l}</option>`).join("")}</select></label>
+    <label class="fld" style="flex:1">Per<select id="n-per"><option value="">Tutti</option>${TECNICI().filter(t=>t!==IO()||n&&n.per===t).map(t=>`<option value="${esc(t)}"${per===t?" selected":""}>${esc(nomeCorto(t))}</option>`).join("")}</select></label></div>
+    <label class="fld">Nota<textarea id="n-t" rows="6" placeholder="Es. Le casse del palco piccolo sono a Noicattaro, il mixer digitale è nel magazzino. Domani si monta per Zingari felici: microfoni ad archetto in regia.">${esc(n?n.t:"")}</textarea></label>
+    <div class="row"><button type="button" class="btn pri" data-act="nsave" data-id="${esc(id||"")}" data-k="${esc(k)}">Salva nota</button><button type="button" class="btn" data-act="close">Annulla</button>${n?`<button type="button" class="btn danger" data-act="ndel" data-id="${esc(id)}">Elimina</button>`:""}</div>`);
+  setTimeout(()=>{const t=$("#n-t");if(t)t.focus()},50);
+}
+/* le note mostrate restano "nuove" fino al prossimo giro */
+let _vistaT=null;
+function programmaViste(){clearTimeout(_vistaT);_vistaT=setTimeout(()=>{if(document.visibilityState!=="visible")return;const ids=Object.values(st.note||{}).filter(n=>!n.del&&n.da!==IO()).map(n=>n.id+":"+n._upd);segnaViste(ids)},5000)}
 
 /* impostazioni */
 function impostazioni(){
@@ -622,6 +667,7 @@ function unisci(R,L){
   const byId=new Map();[...(R.settimane||[]),...(L.settimane||[])].forEach(w=>{const o=byId.get(w.id);if(!o||(w._upd||0)>(o._upd||0))byId.set(w.id,w)});
   M.settimane=[...byId.values()];
   M.reale=Object.assign({},R.reale||{});Object.entries(L.reale||{}).forEach(([k,v])=>{if(!M.reale[k]||(v._upd||0)>(M.reale[k]._upd||0))M.reale[k]=v});
+  M.note=Object.assign({},R.note||{});Object.entries(L.note||{}).forEach(([k,v])=>{if(!M.note[k]||(v._upd||0)>(M.note[k]._upd||0))M.note[k]=v});
   M._upd=Math.max(R._upd||0,L._upd||0);return M;
 }
 let syncBusy=false,syncT=null;
@@ -671,6 +717,13 @@ document.addEventListener("click",async e=>{
   else if(a==="reale")apriReale(b.dataset.k,+b.dataset.da,+b.dataset.a);
   else if(a==="rsave"){st.reale[b.dataset.k]={in:$("#r-in").value,out:$("#r-out").value,nota:$("#r-nota").value.trim(),_upd:Date.now()};save();closeSheet();render();toast("Segnato")}
   else if(a==="rdel"){st.reale[b.dataset.k]={_upd:Date.now()};save();closeSheet();render()}
+  else if(a==="nota")apriNota(b.dataset.id||"",b.dataset.k||"");
+  else if(a==="nsave"){const t=$("#n-t").value.trim();if(!t){toast("Scrivi la nota");return}
+    st.note=st.note||{};const id=b.dataset.id||("n"+Date.now().toString(36)+Math.random().toString(36).slice(2,6)), old=st.note[id], now=Date.now();
+    st.note[id]={k:b.dataset.k,da:old?old.da:IO(),per:$("#n-per").value,cat:$("#n-cat").value,t,ts:old?old.ts:now,mod:old?IO():"",id,_upd:now};
+    segnaViste([id+":"+now]);save();closeSheet();render();toast(old?"Nota aggiornata":"Nota salvata: la vedono tutti i tecnici")}
+  else if(a==="ndel"){if(b.dataset.sure){const n=st.note[b.dataset.id];if(n){n.del=true;n.mod=IO();n._upd=Date.now()}save();closeSheet();render();toast("Nota eliminata")}else{b.dataset.sure="1";b.textContent="Tocca di nuovo per eliminare"}}
+  else if(a==="vai"){const g=b.dataset.g, k=g.replace(/^g-/,"").replace(/-(\d)$/,"|$1"), wid=k.split("|")[0];const L=settimane(),idx=L.findIndex(x=>x.id===wid);if(idx>=0&&idx!==corrente){corrente=idx;render()}const el=document.getElementById(g);if(el)el.scrollIntoView({behavior:"smooth",block:"start"})}
   else if(a==="stoken"){const t=$("#s-token").value.trim();if(!t){toast("Incolla il token");return}setSync({token:t,gist:"",err:""});await syncNow();impostazioni()}
   else if(a==="ssync"){await syncNow();impostazioni()}
   else if(a==="sout"){if(b.dataset.sure){localStorage.removeItem(SYNC_KEY);impostazioni();syncChip();toast("Dispositivo scollegato")}else{b.dataset.sure="1";b.textContent="Tocca di nuovo per scollegare"}}
