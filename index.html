@@ -230,10 +230,20 @@ const MESI=["gen","feb","mar","apr","mag","giu","lug","ago","set","ott","nov","d
 /* ---------- stato ---------- */
 const vuoto=()=>({v:1,_upd:0,cfg:{io:"SABINO",tecnici:["SABINO"],_upd:0},settimane:[],reale:{}});
 let st=(()=>{try{return Object.assign(vuoto(),JSON.parse(localStorage.getItem(KEY))||{})}catch(e){return vuoto()}})();
+function migra(){ // vecchie chiavi "settimana|giorno|blocco" → "PERSONA|settimana|giorno|blocco"
+  Object.keys(st.reale||{}).forEach(k=>{if(k.split("|").length===3){st.reale[(st.cfg.io||"SABINO").toUpperCase()+"|"+k]=st.reale[k];delete st.reale[k]}});
+}
+migra();
 function save(){st._upd=Date.now();try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}syncSoon()}
 const settimane=()=>st.settimane.filter(s=>!s.del).sort((a,b)=>a.inizio.localeCompare(b.inizio));
-const IO=()=>(st.cfg.io||"SABINO").toUpperCase();
-const TECNICI=()=>{const t=(st.cfg.tecnici||[]).map(x=>x.toUpperCase());return t.includes(IO())?t:[IO(),...t]};
+/* chi usa questo dispositivo: scelto una volta, resta solo qui */
+const IO_KEY="turni_io";
+const ioLocale=()=>{try{return localStorage.getItem(IO_KEY)||""}catch(e){return""}};
+const setIo=n=>{try{localStorage.setItem(IO_KEY,n.toUpperCase())}catch(e){}};
+const IO=()=>(ioLocale()||st.cfg.io||"SABINO").toUpperCase();
+const TECNICI=()=>{const t=[...new Set([st.cfg.io,...(st.cfg.tecnici||[])].filter(Boolean).map(x=>x.toUpperCase()))];return t.includes(IO())?t:[IO(),...t]};
+// link d'invito: #io=GIULIO imposta chi usa il dispositivo
+(()=>{const m=location.hash.match(/io=([^&]+)/);if(m){setIo(decodeURIComponent(m[1]));history.replaceState(null,"",location.pathname+location.search)}})();
 
 /* ---------- utilità ---------- */
 const $=s=>document.querySelector(s);
@@ -274,7 +284,10 @@ const forse=e=>e.f?` <span class="badge forse">In forse</span>`:"";
 function eventiDi(s,i){return ((s.eventi||[])[i]||[]).map(e=>({...e,...(range(e.o)||{da:0,a:0,punto:true})}))}
 const orarioEv=e=>e.punto?"ore "+fmt(e.da):fmt(e.da)+"–"+fmt(e.a);
 const giornoCorto=(s,i)=>{const d=dataDi(s,i);return GIORNI[d.getDay()].slice(0,3)+" "+d.getDate()+" "+MESI[d.getMonth()]};
-const rkey=(s,i,bi)=>s.id+"|"+i+"|"+bi;
+const rkey=(s,i,bi,p)=>(p||IO())+"|"+s.id+"|"+i+"|"+bi;
+const nomeCorto=n=>n.charAt(0)+n.slice(1).toLowerCase();
+function fattoTxt(r,prev){const m=realeMin(r);if(m===null&&!(r&&r.nota))return"";const d=m===null?0:m-prev;
+  return (m!==null?`fatto <span class="mono">${esc(r.in)}–${esc(r.out)}</span>${d?` (${d>0?"+":""}${durata(d)})`:""}`:"")+(r.nota?(m!==null?" · ":"")+esc(r.nota):"")}
 function realeMin(r){if(!r||!r.in||!r.out)return null;const a=range(r.in),b=range(r.out);if(!a||!b)return null;let m=b.da-a.da;if(m<=0)m+=1440;return m}
 
 /* ---------- fascia tecnici (6:00 → 1:00) ---------- */
@@ -300,8 +313,9 @@ function bloccoHTML(s,i,b,bi){
   const evs=eventiDi(s,i).filter(e=>sovrap(e,b));
   const qui=evs.filter(e=>b.sedi.includes(e.s)), altrove=evs.filter(e=>!b.sedi.includes(e.s));
   const conMe=f=>Object.entries(s.persone).filter(([n])=>n!==IO()&&f(n)).flatMap(([n,c])=>
-    cella(c[i]).blocchi.filter(x=>sovrap(x,b)&&x.sedi.some(z=>b.sedi.includes(z)))
-      .map(x=>`<b>${nome(n)}</b> <span class="mono">${fmt(x.da)}–${fmt(x.a)}</span>${x.nota?" ("+esc(x.nota)+")":""}`));
+    cella(c[i]).blocchi.map((x,xi)=>({x,xi})).filter(({x})=>sovrap(x,b)&&x.sedi.some(z=>b.sedi.includes(z)))
+      .map(({x,xi})=>{const f=TECNICI().includes(n)?fattoTxt(st.reale[rkey(s,i,xi,n)],x.a-x.da):"";
+        return `<b>${nome(n)}</b> <span class="mono">${fmt(x.da)}–${fmt(x.a)}</span>${x.nota?" ("+esc(x.nota)+")":""}${f?` <span class="done">· ${f}</span>`:""}`}));
   const tec=conMe(n=>TECNICI().includes(n)), dip=conMe(n=>!TECNICI().includes(n));
   const li=list=>`<ul class="events">${list.map(e=>`<li><span class="et mono">${orarioEv(e)}</span><span class="en">${esc(e.n)}${e.x?` <small>· ${esc(e.x)}</small>`:""}</span>${forse(e)}${b.sedi.includes(e.s)?"":" "+badge(e.s)}</li>`).join("")}</ul>`;
   const r=st.reale[rkey(s,i,bi)], rm=realeMin(r), diff=rm===null?0:rm-(b.a-b.da);
@@ -329,6 +343,7 @@ function giornoHTML(s,i,now){
   const evs=eventiDi(s,i).sort((a,b)=>a.da-b.da);
   const tutto=`<details class="all"><summary>Tutto il giorno: ${evs.length} eventi, pulizie, staff</summary><div class="allday">
     ${evs.map(e=>`<div class="row"><span class="mono" style="min-width:96px">${orarioEv(e)}</span><b>${esc(e.n)}</b>${badge(e.s)}${forse(e)}</div>`).join("")}
+    ${(()=>{const R=TECNICI().filter(n=>s.persone[n]).flatMap(n=>cella(s.persone[n][i]).blocchi.map((x,xi)=>{const f=fattoTxt(st.reale[rkey(s,i,xi,n)],x.a-x.da);return f?`<div class="row"><b>${n===IO()?"Tu":nome(n)}</b><span class="mono">${fmt(x.da)}–${fmt(x.a)}</span><span>${f}</span></div>`:""})).join("");return R?`<div class="label">Com'è andata (tecnici)</div>${R}`:""})()}
     <div class="row"><span class="label">Pulizie</span><span class="mono">${esc((s.pulizie||[])[i]||"–")}</span></div>
     <div class="row"><span class="label">Staff</span><span style="font-size:13px">${Object.entries(s.persone).map(([n,c])=>{const x=c[i];return x&&x!=="-"&&!/^off$/i.test(x)?nome(n)+' <span class="mono">'+esc(String(x).replace(/@[A-Z,]+/g,"").replace(/\|/g," "))+"</span>":null}).filter(Boolean).join(" · ")}</span></div>
   </div></details>`;
@@ -360,19 +375,20 @@ function raccogli(persona,now){
   const out=[];
   settimane().forEach(s=>(s.persone[persona]||[]).forEach((c,i)=>{
     const x=cella(c);
-    x.blocchi.forEach((b,bi)=>{if(periodo==="tutto"||abs(s,i,b.a)<=now) out.push({s,i,b,bi})});
+    x.blocchi.forEach((b,bi)=>{if(periodo==="tutto"||abs(s,i,b.a)<=now) out.push({s,i,b,bi,p:persona})});
     if(x.stato==="off"&&(periodo==="tutto"||dataDi(s,i)<now)) out.push({s,i,off:true});
   }));
   return out;
 }
-const minuti=x=>{const r=realeMin(st.reale[rkey(x.s,x.i,x.bi)]);return r===null?x.b.a-x.b.da:r};
+const minuti=x=>{const r=realeMin(st.reale[rkey(x.s,x.i,x.bi,x.p)]);return r===null?x.b.a-x.b.da:r};
+const segnato=x=>realeMin(st.reale[rkey(x.s,x.i,x.bi,x.p)])!==null;
 const hbar=(lab,val,max,testo,cls="",me=false)=>`<div class="hbar${me?" me":""}"><b>${lab}</b><div class="tr"><div class="fill ${cls}" style="width:${max?Math.round(val/max*100):0}%"></div></div><span class="v">${testo}</span></div>`;
 function statsHTML(now){
   const tutti=raccogli(IO(),now), turni=tutti.filter(x=>!x.off), off=tutti.filter(x=>x.off);
   const seg=`<div class="seg"><button type="button" id="p-tutto" data-p="tutto" aria-pressed="${periodo==="tutto"}">Tutto il caricato</button><button type="button" id="p-fatti" data-p="fatti" aria-pressed="${periodo==="fatti"}">Solo turni già fatti</button></div>`;
   if(!turni.length) return seg+`<div class="panel"><h3>Ancora niente</h3><div class="none">Nessun turno ${periodo==="fatti"?"già concluso":"caricato"}. Le statistiche si riempiono man mano.</div></div>`;
   const min=turni.reduce((t,x)=>t+minuti(x),0);
-  const segnati=turni.filter(x=>realeMin(st.reale[rkey(x.s,x.i,x.bi)])!==null);
+  const segnati=turni.filter(segnato);
   const extra=segnati.reduce((t,x)=>t+Math.max(0,minuti(x)-(x.b.a-x.b.da)),0);
   const giorni=new Set(turni.map(x=>x.s.id+"/"+x.i)).size;
   const lungo=turni.reduce((m,x)=>minuti(x)>minuti(m)?x:m), tardi=turni.reduce((m,x)=>x.b.a>m.b.a?x:m);
@@ -380,7 +396,7 @@ function statsHTML(now){
   const fasce=FASCE.map(([n,a,z])=>[n,turni.reduce((t,x)=>t+Math.max(0,Math.min(z,x.b.a)-Math.max(a,x.b.da)),0)]);const maxF=Math.max(...fasce.map(f=>f[1]));
   const visti=new Map();turni.forEach(x=>eventiDi(x.s,x.i).filter(e=>sovrap(e,x.b)&&x.b.sedi.includes(e.s)).forEach(e=>visti.set(x.s.id+x.i+e.n,{e,x})));
   const tec=TECNICI().map(n=>{const r=raccogli(n,now).filter(x=>!x.off),note=r.map(x=>x.b.nota.toLowerCase());
-    return {n,min:r.reduce((t,x)=>t+x.b.a-x.b.da,0),turni:r.length,apre:note.filter(t=>t.includes("apre")).length,chiude:note.filter(t=>t.includes("chiude")).length}});
+    return {n,min:r.reduce((t,x)=>t+minuti(x),0),extra:r.filter(segnato).reduce((t,x)=>t+Math.max(0,minuti(x)-(x.b.a-x.b.da)),0),turni:r.length,apre:note.filter(t=>t.includes("apre")).length,chiude:note.filter(t=>t.includes("chiude")).length}});
   const maxT=Math.max(...tec.map(t=>t.min));
   const W=settimane().map(s=>[s,turni.filter(x=>x.s===s).reduce((t,x)=>t+minuti(x),0)]);const maxW=Math.max(...W.map(w=>w[1]));
   const n=settimane().length;
@@ -397,8 +413,8 @@ function statsHTML(now){
   <div class="panel"><h3>Record</h3>
     <div>Turno più lungo: <b class="mono">${durata(minuti(lungo))}</b> · ${giornoCorto(lungo.s,lungo.i)}, ${fmt(lungo.b.da)}–${fmt(lungo.b.a)}</div>
     <div>Uscita più tarda in programma: <b class="mono">${fmt(tardi.b.a)}</b> · ${giornoCorto(tardi.s,tardi.i)}</div></div>
-  <div class="panel"><h3>Tecnici a confronto</h3><p class="hint">Ore in programma sul foglio.</p>${tec.map(t=>hbar(t.n===IO()?"Tu":nome(t.n),t.min,maxT,durata(t.min),"",t.n===IO())).join("")}
-    <div class="other">${tec.map(t=>`${t.n===IO()?"Tu":nome(t.n)}: ${t.turni} turni${t.apre?`, apre ${t.apre}`:""}${t.chiude?`, chiude ${t.chiude}`:""}`).join(" · ")}</div></div>
+  <div class="panel"><h3>Tecnici a confronto</h3><p class="hint">Ore reali dove sono segnate con «Com'è andata», altrimenti quelle del foglio.</p>${tec.map(t=>hbar(t.n===IO()?"Tu":nome(t.n),t.min,maxT,durata(t.min),"",t.n===IO())).join("")}
+    <div class="other">${tec.map(t=>`${t.n===IO()?"Tu":nome(t.n)}: ${t.turni} turni${t.extra?`, straordinari ${durata(t.extra)}`:""}${t.apre?`, apre ${t.apre}`:""}${t.chiude?`, chiude ${t.chiude}`:""}`).join(" · ")}</div></div>
   ${n>1?`<div class="panel"><h3>Ore per settimana</h3>${W.map(([s,m])=>{const a=dataDi(s,0);return hbar(a.getDate()+" "+MESI[a.getMonth()],m,maxW,durata(m))}).join("")}</div>`:""}
   <div class="panel"><h3>Eventi seguiti</h3><ol class="evlist">${[...visti.values()].map(({e,x})=>`<li>${esc(e.n)} <small>· ${giornoCorto(x.s,x.i)} · ${SEDI[e.s]?SEDI[e.s].corto:e.s}</small></li>`).join("")}</ol></div>`;
 }
@@ -429,7 +445,7 @@ function render(){
     const dc=(s.dachiarire||[]).filter(Boolean);
     $("#todo").innerHTML=dc.length?`<h2>Da chiarire</h2><ul>${dc.map(t=>`<li>${esc(t)}</li>`).join("")}</ul>`:"";
     $("#todo").hidden=!dc.length;
-    $("#foot").textContent=`Foglio aggiornato al ${s.aggiornato||"–"}. Verde Bari, rosa Noicattaro, giallo Acquaviva, arancione in forse. Tecnici: ${TECNICI().map(n=>n.charAt(0)+n.slice(1).toLowerCase()).join(", ")}.`;
+    $("#foot").textContent=`Foglio aggiornato al ${s.aggiornato||"–"}${s.da?" da "+nomeCorto(s.da):""}.Verde Bari, rosa Noicattaro, giallo Acquaviva, arancione in forse. Tecnici: ${TECNICI().map(n=>n.charAt(0)+n.slice(1).toLowerCase()).join(", ")}.`;
   }
   if(!$("#stats").hidden) $("#stats").innerHTML=statsHTML(now);
   syncChip();
@@ -489,7 +505,7 @@ function editorSalva(){
   const eventi=[...document.querySelectorAll(".evday")].map(d=>[...d.querySelectorAll(".evrow")].map(r=>{const e={n:r.querySelector(".en").value.trim(),o:r.querySelector(".eo").value.trim(),s:r.querySelector(".es").value};if(r.querySelector(".ef").checked)e.f=true;return e}).filter(e=>e.n));
   const dachiarire=$("#ed-dc").value.split("\n").map(x=>x.trim()).filter(Boolean);
   const oggi=new Date(), id=ED.id||inizio;
-  const w={id,inizio,aggiornato:pad(oggi.getDate())+"/"+pad(oggi.getMonth()+1)+"/"+oggi.getFullYear(),persone,pulizie,eventi,dachiarire,_upd:Date.now()};
+  const w={id,inizio,aggiornato:pad(oggi.getDate())+"/"+pad(oggi.getMonth()+1)+"/"+oggi.getFullYear(),da:IO(),persone,pulizie,eventi,dachiarire,_upd:Date.now()};
   const k=st.settimane.findIndex(x=>x.id===id);
   if(!ED.id&&k>=0&&!st.settimane[k].del){toast("C'è già una settimana con quella data: aprila con Modifica");return}
   if(k>=0)st.settimane[k]=w;else st.settimane.push(w);
@@ -511,14 +527,17 @@ function impostazioni(){
   const C=syncCfg(), G=gemCfg();
   openSheet(sheetHead("Impostazioni")+`
     <div class="card"><h2>Sincronizzazione</h2>
-      <p class="hint">I turni si salvano in un Gist <b>privato</b> del tuo GitHub, così li vedi e li modifichi da telefono, Mac e PC. Serve un token GitHub con il solo permesso <b>gist</b> (puoi usare lo stesso del Diario Serale): github.com → Settings → Developer settings → Personal access tokens → Tokens (classic) → spunta solo «gist». Va incollato una volta su ogni dispositivo.</p>
+      <p class="hint">I turni si salvano in un Gist <b>privato</b> dell'account GitHub dei turni, condiviso dai tecnici: tutti vedono e modificano gli stessi dati. Serve il token di quell'account con il solo permesso <b>gist</b> (github.com → Settings → Developer settings → Personal access tokens → Tokens (classic) → spunta solo «gist»). Va incollato una volta su ogni dispositivo.</p>
       <label class="fld">Token GitHub (resta solo su questo dispositivo)<input type="password" id="s-token" autocomplete="off" placeholder="${C.token?"collegato: incolla per cambiarlo":"ghp_…"}"></label>
       <div class="row"><button type="button" class="btn pri" data-act="stoken">Collega</button>${C.token?`<button type="button" class="btn" data-act="ssync">Sincronizza ora</button><button type="button" class="btn danger" data-act="sout">Scollega questo dispositivo</button>`:""}</div>
       <p class="hint">${C.last?"Ultima sincronizzazione: "+new Date(C.last).toLocaleString("it"):"Mai sincronizzato."}${C.err?" · Problema: "+esc(C.err):""}</p></div>
-    <div class="card"><h2>Chi sei e i tecnici</h2>
-      <label class="fld">Il tuo nome come sul foglio<input id="s-io" value="${esc(st.cfg.io||"")}"></label>
-      <label class="fld">Tecnici che si alternano con te<small>Separati da virgola.</small><input id="s-tec" value="${esc(TECNICI().filter(n=>n!==IO()).map(n=>n.charAt(0)+n.slice(1).toLowerCase()).join(", "))}"></label>
+    <div class="card"><h2>Chi sei</h2>
+      <label class="fld">Chi usa questo dispositivo<small>Vale solo qui: su ogni telefono si sceglie una volta.</small><select id="s-io">${TECNICI().map(n=>`<option value="${esc(n)}"${n===IO()?" selected":""}>${esc(nomeCorto(n))}</option>`).join("")}</select></label>
+      <label class="fld">I tecnici<small>Nomi come sul foglio, separati da virgola. Vale per tutti.</small><input id="s-tec" value="${esc(TECNICI().map(nomeCorto).join(", "))}"></label>
       <div class="row"><button type="button" class="btn pri" data-act="scfg">Salva</button></div></div>
+    <div class="card"><h2>Invita un tecnico</h2>
+      <p class="hint">Manda al collega il suo link: l'app si apre già col suo nome. Poi, a parte, il token dell'account GitHub dei turni, che incolla in Impostazioni → Collega.</p>
+      ${TECNICI().filter(n=>n!==IO()).map(n=>{const u=location.origin+location.pathname+"#io="+encodeURIComponent(n);return `<label class="fld">${esc(nomeCorto(n))}<div class="row" style="flex-wrap:nowrap"><input readonly value="${esc(u)}" id="inv-${esc(n.replace(/\W/g,""))}"><button type="button" class="btn sm" data-act="copia" data-t="${esc(u)}">Copia</button></div></label>`}).join("")}</div>
     <div class="card"><h2>Gemini (lettura del foglio)</h2>
       <p class="hint">Serve solo per «Da foto o PDF del foglio». Chiave gratuita da aistudio.google.com → Get API key. Resta solo su questo dispositivo.</p>
       <label class="fld">Chiave Gemini<input type="password" id="s-gem" autocomplete="off" placeholder="${G.key?"impostata: incolla per cambiarla":"AIza…"}"></label>
@@ -655,7 +674,9 @@ document.addEventListener("click",async e=>{
   else if(a==="stoken"){const t=$("#s-token").value.trim();if(!t){toast("Incolla il token");return}setSync({token:t,gist:"",err:""});await syncNow();impostazioni()}
   else if(a==="ssync"){await syncNow();impostazioni()}
   else if(a==="sout"){if(b.dataset.sure){localStorage.removeItem(SYNC_KEY);impostazioni();syncChip();toast("Dispositivo scollegato")}else{b.dataset.sure="1";b.textContent="Tocca di nuovo per scollegare"}}
-  else if(a==="scfg"){st.cfg={io:$("#s-io").value.trim().toUpperCase()||"SABINO",tecnici:$("#s-tec").value.split(",").map(x=>x.trim().toUpperCase()).filter(Boolean),_upd:Date.now()};save();closeSheet();render();toast("Salvato")}
+  else if(a==="scfg"){const tec=$("#s-tec").value.split(",").map(x=>x.trim().toUpperCase()).filter(Boolean);setIo($("#s-io").value);st.cfg={io:st.cfg.io||"SABINO",tecnici:tec,_upd:Date.now()};save();closeSheet();render();toast("Salvato")}
+  else if(a==="chi"){setIo(b.dataset.n);closeSheet();corrente=null;render();toast("Ciao "+nomeCorto(b.dataset.n))}
+  else if(a==="copia"){try{await navigator.clipboard.writeText(b.dataset.t);toast("Link copiato")}catch(err){const i=b.previousElementSibling;i.select();toast("Selezionato: copialo")}}
   else if(a==="sgem"){const k=$("#s-gem").value.trim();if(k){setGem({key:k,model:""});toast("Chiave salvata")}closeSheet()}
   else if(a==="export"){const t=payload();try{await navigator.clipboard.writeText(t);toast("Backup copiato")}catch(err){openSheet(sheetHead("Backup")+`<p class="hint">Seleziona tutto e copia.</p><textarea rows="12" class="mono" style="font-size:12px" readonly>${esc(t)}</textarea>`)}}
 });
@@ -666,8 +687,14 @@ $("#weeknav").addEventListener("click",e=>{const b=e.target.closest("button");if
 $("#statbtn").addEventListener("click",e=>{const p=$("#stats"),apri=p.hidden;p.hidden=!apri;e.currentTarget.setAttribute("aria-expanded",apri);e.currentTarget.textContent=apri?"Chiudi statistiche":"Le mie statistiche";if(apri)p.innerHTML=statsHTML(new Date())});
 $("#stats").addEventListener("click",e=>{const b=e.target.closest("button[data-p]");if(b){periodo=b.dataset.p;$("#stats").innerHTML=statsHTML(new Date())}});
 
+function chiedeChiSei(){
+  if(ioLocale()||sheetOpen()||!settimane().length)return;
+  openSheet(`<div class="sheet-h"><h2>Chi sei?</h2></div><p class="hint">Scegli il tuo nome: l'app ti mostra i tuoi turni. Su questo dispositivo te lo chiedo solo ora.</p>
+    <div class="menu">${TECNICI().map(n=>`<button type="button" data-act="chi" data-n="${esc(n)}">${esc(nomeCorto(n))}</button>`).join("")}</div>`);
+}
 render();
-syncNow(true);
+chiedeChiSei();
+syncNow(true).then(chiedeChiSei);
 setInterval(()=>{$("#next").innerHTML=nextHTML(new Date());if(!sheetOpen()&&document.visibilityState==="visible")syncNow(true)},60000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")syncNow(true)});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
