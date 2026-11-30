@@ -129,7 +129,23 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
 .tl{padding:12px 16px 10px;display:flex;flex-direction:column;gap:5px;border-bottom:1px dashed var(--line)}
 .tl-row{display:grid;grid-template-columns:118px 1fr;gap:10px;align-items:center}
-.tl-name{font-size:13px;font-weight:600;line-height:1.15}
+.tl-name{font:600 13px var(--body);line-height:1.15;background:none;border:0;padding:2px 0;color:var(--ink);text-align:left;cursor:pointer;border-radius:4px}
+.tl-name:hover{background:var(--bg)}
+.tl-name .pen{color:var(--accent);font-size:11px;font-weight:700}
+.corr{font-size:12px;color:var(--warn);font-weight:600}
+.tb{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.tb .row{align-items:flex-end}
+.tb .fld{flex:1;min-width:110px}
+.seg2{display:flex;gap:6px;flex-wrap:wrap}
+.seg2 button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+table.rend{border-collapse:collapse;width:100%;font-size:13px;min-width:640px}
+table.rend th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:6px;border-bottom:1px solid var(--line)}
+table.rend td{padding:6px;border-bottom:1px solid var(--line);vertical-align:top}
+table.rend td.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+table.rend tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
+.piu{color:var(--warn);font-weight:700}.meno{color:var(--accent);font-weight:700}
+.manca{color:var(--muted);font-style:italic}
+@media print{body{background:#fff;color:#000}.wrap>*:not(#rendwrap){display:none!important}#rendwrap .noprint{display:none!important}.panel,.tile{border-color:#999}}
 .tl-name small{display:block;font-family:var(--mono);font-size:11px;font-weight:500;color:var(--muted)}
 .tl-row.me .tl-name{color:var(--accent)}
 .tl-track{position:relative;height:16px;background:var(--bg);border-radius:4px}
@@ -231,6 +247,8 @@ table.ed textarea{min-height:34px;font-family:var(--mono);font-size:12px}
   <section class="card" id="todo" hidden></section>
   <button type="button" class="statbtn" id="statbtn" aria-expanded="false" aria-controls="stats">Le mie statistiche</button>
   <section class="stats" id="stats" hidden></section>
+  <button type="button" class="statbtn" id="rendbtn" aria-expanded="false" aria-controls="rendwrap">Rendiconto ore</button>
+  <section class="stats" id="rendwrap" hidden></section>
   <footer id="foot"></footer>
 </div>
 <div class="sheet" id="sheet" hidden><div class="sheet-in" id="sheetin" role="dialog" aria-modal="true"></div></div>
@@ -251,7 +269,7 @@ const GIORNI=["Domenica","Lunedì","Martedì","Mercoledì","Giovedì","Venerdì"
 const MESI=["gen","feb","mar","apr","mag","giu","lug","ago","set","ott","nov","dic"];
 
 /* ---------- stato ---------- */
-const vuoto=()=>({v:1,_upd:0,cfg:{io:"SABINO",tecnici:["SABINO"],_upd:0},settimane:[],reale:{},note:{}});
+const vuoto=()=>({v:1,_upd:0,cfg:{io:"SABINO",tecnici:["SABINO"],_upd:0},settimane:[],reale:{},note:{},var:{}});
 /* note tra tecnici: st.note[id]={k:"settimana|giorno",da,per,cat,t,ts,mod,_upd,del} */
 const CAT={att:"Attrezzature",dir:"Direttive",tec:"Tecnica",alt:"Altro"};
 const VISTE_KEY="turni_viste";
@@ -264,8 +282,19 @@ function migra(){ // vecchie chiavi "settimana|giorno|blocco" → "PERSONA|setti
   Object.keys(st.reale||{}).forEach(k=>{if(k.split("|").length===3){st.reale[(st.cfg.io||"SABINO").toUpperCase()+"|"+k]=st.reale[k];delete st.reale[k]}});
 }
 migra();
-function save(){st._upd=Date.now();try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}syncSoon()}
-const settimane=()=>st.settimane.filter(s=>!s.del).sort((a,b)=>a.inizio.localeCompare(b.inizio));
+function save(){invalida();st._upd=Date.now();try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}syncSoon()}
+/* settimane come le vedete: foglio + correzioni dei singoli turni (st.var["PERSONA|settimana|giorno"]={c,da,_upd}) */
+let _sett=null;
+const invalida=()=>{_sett=null};
+const settimane=()=>{
+  if(_sett)return _sett;
+  _sett=st.settimane.filter(s=>!s.del).sort((a,b)=>a.inizio.localeCompare(b.inizio)).map(s=>{
+    const p={...s.persone},mod={};
+    Object.entries(st.var||{}).forEach(([k,v])=>{const [n,w,i]=k.split("|");if(w!==s.id||v.c==null)return;const arr=(p[n]||Array(7).fill("-")).slice();arr[+i]=v.c;p[n]=arr;mod[n+"|"+i]=v});
+    return {...s,persone:p,orig:s.persone,mod};
+  });
+  return _sett;
+};
 /* chi usa questo dispositivo: scelto una volta, resta solo qui */
 const IO_KEY="turni_io";
 const ioLocale=()=>{try{return localStorage.getItem(IO_KEY)||""}catch(e){return""}};
@@ -332,7 +361,8 @@ function fasciaTecnici(s,i){
     const orari=c.blocchi.map(b=>fmt(b.da)+"–"+fmt(b.a)).join(" · ");
     const bars=c.blocchi.map(b=>`<span class="bar b-${b.sedi[0]}${n===IO()?" me":""}" style="left:${pos(b.da)}%;width:${pos(b.a)-pos(b.da)}%" title="${fmt(b.da)}–${fmt(b.a)}${b.nota?" · "+esc(b.nota):""}"></span>`).join("");
     const v=c.stato==="ok"?"":`<span class="tl-empty">${c.stato==="off"?"riposo":c.stato==="?"?"da definire":"non in turno"}</span>`;
-    return `<div class="tl-row${n===IO()?" me":""}"><span class="tl-name">${n===IO()?"Tu":nome(n)}<small>${orari||"&nbsp;"}</small></span><div class="tl-track">${grid}${bars}${v}</div></div>`;
+    const corr=s.mod&&s.mod[n+"|"+i], reali=c.blocchi.map((b,bi)=>st.reale[rkey(s,i,bi,n)]).filter(r=>realeMin(r)!==null).map(r=>r.in+"–"+r.out).join(" · ");
+    return `<div class="tl-row${n===IO()?" me":""}"><button type="button" class="tl-name" data-act="turno" data-n="${esc(n)}" data-w="${esc(s.id)}" data-i="${i}" title="Correggi il turno o segna gli orari reali">${n===IO()?"Tu":nome(n)}${corr?' <span class="pen">✎</span>':""}<small>${orari||"&nbsp;"}</small>${reali?`<small style="color:var(--ok)">reale ${esc(reali)}</small>`:""}</button><div class="tl-track">${grid}${bars}${v}</div></div>`;
   }).join("");
   return `<div class="tl">${head}${righe}</div>`;
 }
@@ -349,10 +379,12 @@ function bloccoHTML(s,i,b,bi){
   const tec=conMe(n=>TECNICI().includes(n)), dip=conMe(n=>!TECNICI().includes(n));
   const li=list=>`<ul class="events">${list.map(e=>`<li><span class="et mono">${orarioEv(e)}</span><span class="en">${esc(e.n)}${e.x?` <small>· ${esc(e.x)}</small>`:""}</span>${forse(e)}${b.sedi.includes(e.s)?"":" "+badge(e.s)}</li>`).join("")}</ul>`;
   const r=st.reale[rkey(s,i,bi)], rm=realeMin(r), diff=rm===null?0:rm-(b.a-b.da);
-  const real=`<div class="real">${r&&(rm!==null||r.nota)?`${rm!==null?`<span class="done">Fatto: <span class="mono">${esc(r.in)}–${esc(r.out)}</span> (${durata(rm)})</span>${diff?`<span class="extra">${diff>0?"+":""}${durata(diff)} sul previsto</span>`:""}`:""}${r.nota?`<span>${esc(r.nota)}</span>`:""}`:`<span class="hint">Non ancora segnato.</span>`}
-    <button type="button" class="btn sm" data-act="reale" data-k="${esc(rkey(s,i,bi))}" data-da="${b.da}" data-a="${b.a}">Com'è andata</button></div>`;
+  const real=`<div class="real">${r&&(rm!==null||r.nota)?`${rm!==null?`<span class="done">Ingresso <span class="mono">${esc(r.in)}</span> · Uscita <span class="mono">${esc(r.out)}</span> (${durata(rm)})</span>${diff?`<span class="extra">${diff>0?"+":""}${durata(diff)} sul previsto</span>`:""}`:""}${r.nota?`<span>${esc(r.nota)}</span>`:""}`:`<span class="hint">Ingresso e uscita reali non ancora segnati.</span>`}
+    <button type="button" class="btn sm" data-act="turno" data-n="${esc(IO())}" data-w="${esc(s.id)}" data-i="${i}">Orari reali / correggi</button></div>`;
+  const cor=s.mod&&s.mod[IO()+"|"+i];
   return `<div class="block"><div class="stripe ${sede}"></div><div class="binner">
     <div class="bhead"><span class="btime mono">${fmt(b.da)} – ${fmt(b.a)}</span><span class="dur">${durata(b.a-b.da)}</span>${badge(sede)}</div>
+    ${cor&&bi===0?`<div class="corr">✎ Corretto da ${cor.da===IO()?"te":nome(cor.da||"?")} · sul foglio: ${esc(String((s.orig[IO()]||[])[i]||"-").replace(/@[A-Z,]+/g,"").replace(/\|/g," "))}</div>`:""}
     ${b.nota?`<div class="bnote">${esc(b.nota)}</div>`:""}
     <div><div class="label">Cosa c'è nel tuo turno</div>${qui.length?li(qui):`<div class="none">Nessun evento segnato in questa fascia.</div>`}</div>
     ${altrove.length?`<div class="other"><div class="label">Nello stesso orario, altre sedi</div>${li(altrove)}</div>`:""}
@@ -366,9 +398,10 @@ function giornoHTML(s,i,now){
   const oggi=d.toDateString()===now.toDateString();
   const fine=c.blocchi.length?abs(s,i,Math.max(...c.blocchi.map(b=>b.a))):new Date(d.getFullYear(),d.getMonth(),d.getDate()+1);
   let corpo;
-  if(c.stato==="off") corpo=`<div class="off">Riposo</div>`;
-  else if(c.stato==="?") corpo=`<div class="off">Da definire</div>`;
-  else if(c.stato==="no") corpo=`<div class="off">Non in turno</div>`;
+  const corrBtn=`<button type="button" class="btn sm" data-act="turno" data-n="${esc(IO())}" data-w="${esc(s.id)}" data-i="${i}">Correggi il mio turno</button>`;
+  if(c.stato==="off") corpo=`<div class="off row" style="justify-content:space-between">Riposo ${corrBtn}</div>`;
+  else if(c.stato==="?") corpo=`<div class="off row" style="justify-content:space-between">Da definire ${corrBtn}</div>`;
+  else if(c.stato==="no") corpo=`<div class="off row" style="justify-content:space-between">Non in turno ${corrBtn}</div>`;
   else corpo=c.blocchi.map((b,bi)=>bloccoHTML(s,i,b,bi)).join("");
   const evs=eventiDi(s,i).sort((a,b)=>a.da-b.da);
   const tutto=`<details class="all"><summary>Tutto il giorno: ${evs.length} eventi, pulizie, staff</summary><div class="allday">
@@ -486,6 +519,7 @@ function render(){
     $("#foot").textContent=`Foglio aggiornato al ${s.aggiornato||"–"}${s.da?" da "+nomeCorto(s.da):""}.Verde Bari, rosa Noicattaro, giallo Acquaviva, arancione in forse. Tecnici: ${TECNICI().map(n=>n.charAt(0)+n.slice(1).toLowerCase()).join(", ")}.`;
   }
   if(!$("#stats").hidden) $("#stats").innerHTML=statsHTML(now);
+  if(!$("#rendwrap").hidden) aggiornaRend();
   syncChip();
   programmaViste();
 }
@@ -561,10 +595,131 @@ function apriReale(k,da,a){
     <div class="row"><button type="button" class="btn pri" data-act="rsave" data-k="${esc(k)}">Salva</button>${st.reale[k]?`<button type="button" class="btn danger" data-act="rdel" data-k="${esc(k)}">Cancella</button>`:""}<button type="button" class="btn" data-act="close">Annulla</button></div>`);
 }
 
+/* scheda turno: correzione dell'orario assegnato + ingresso/uscita reali, per ogni tecnico */
+const hhmm=m=>pad(Math.floor(m/60)%24)+":"+pad(m%60);
+let TS=null; // stato della scheda aperta
+function apriTurno(n,wid,i){
+  const s=settimane().find(x=>x.id===wid);if(!s)return;
+  const c=cella((s.persone[n]||[])[i]), orig=String((s.orig[n]||[])[i]||"-"), cor=s.mod[n+"|"+i];
+  TS={n,wid,i,stato:c.stato==="ok"?"ok":c.stato,blocchi:c.blocchi.map((b,bi)=>{const r=st.reale[rkey(s,i,bi,n)]||{};return{da:hhmm(b.da),a:hhmm(b.a),sede:b.sedi[0],nota:b.nota,rin:r.in||"",rout:r.out||"",rnota:r.nota||""}})};
+  if(!TS.blocchi.length)TS.blocchi=[];
+  disegnaTurno(s,orig,cor);
+}
+function leggiTurnoForm(){
+  document.querySelectorAll(".tb").forEach((el,k)=>{const B=TS.blocchi[k];if(!B)return;
+    ["da","a","sede","nota","rin","rout","rnota"].forEach(f=>{const x=el.querySelector('[data-f="'+f+'"]');if(x)B[f]=x.value.trim()})});
+}
+function disegnaTurno(s,orig,cor){
+  const d=dataDi(s,TS.i), n=TS.n;
+  const blocchi=TS.stato==="ok"?TS.blocchi.map((B,k)=>`<div class="tb"><div class="row" style="justify-content:space-between"><b>Fascia ${k+1}</b>${TS.blocchi.length>1?`<button type="button" class="btn sm ghost" data-act="tdel" data-k="${k}">Togli</button>`:""}</div>
+      <div class="label">Orario assegnato</div>
+      <div class="row"><label class="fld">Inizio<input type="time" data-f="da" value="${esc(B.da)}"></label><label class="fld">Fine<input type="time" data-f="a" value="${esc(B.a)}"></label>
+      <label class="fld">Sede<select data-f="sede">${["BARI","NOI","ACQ","SMART"].map(z=>`<option value="${z}"${B.sede===z?" selected":""}>${SEDI[z].corto}</option>`).join("")}</select></label></div>
+      <label class="fld">Nota del turno<input data-f="nota" value="${esc(B.nota)}" placeholder="Es. Chiude, Apre, Sopralluogo"></label>
+      <div class="label" style="margin-top:6px">Orario reale</div>
+      <div class="row"><label class="fld">Ingresso (anche convocazione)<input type="time" data-f="rin" value="${esc(B.rin)}"></label><label class="fld">Uscita<input type="time" data-f="rout" value="${esc(B.rout)}"></label></div>
+      <label class="fld">Nota sulle ore<input data-f="rnota" value="${esc(B.rnota)}" placeholder="Es. convocato alle 7:30, evento finito alle 15"></label>
+      <div class="row"><button type="button" class="btn sm" data-act="tcome" data-k="${k}">Reale = assegnato</button></div></div>`).join("")+`<div class="row"><button type="button" class="btn sm" data-act="tadd">+ Aggiungi una fascia</button></div>`
+    :`<p class="hint">${TS.stato==="off"?"Segnato come riposo.":TS.stato==="no"?"Segnato come non in turno.":"Turno da definire."} Tocca «In turno» per inserire l'orario.</p>`;
+  openSheet(sheetHead(`${n===IO()?"Il tuo turno":"Turno di "+nome(n)}`)+`
+    <p style="margin:0"><b>${GIORNI[d.getDay()]} ${d.getDate()} ${MESI[d.getMonth()]}</b> · sul foglio: <span class="mono">${esc(orig.replace(/@[A-Z,]+/g,"").replace(/\|/g," "))}</span>${cor?`<br><span class="corr">✎ Corretto da ${cor.da===IO()?"te":nome(cor.da||"?")} il ${quando(cor._upd)}</span>`:""}</p>
+    <div class="seg2">${[["ok","In turno"],["off","Riposo"],["no","Non in turno"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="tstato" data-v="${v}" aria-pressed="${TS.stato===v}">${l}</button>`).join("")}</div>
+    ${blocchi}
+    <p class="hint">La correzione la vedono tutti i tecnici. Il foglio originale resta salvato: «Torna al foglio» annulla la correzione.</p>
+    <div class="row"><button type="button" class="btn pri" data-act="tsave">Salva</button><button type="button" class="btn" data-act="close">Annulla</button>${cor?`<button type="button" class="btn danger" data-act="treset">Torna al foglio</button>`:""}</div>`);
+}
+function salvaTurno(reset){
+  const s=settimane().find(x=>x.id===TS.wid), k=TS.n+"|"+TS.wid+"|"+TS.i, now=Date.now();
+  st.var=st.var||{};
+  if(reset){st.var[k]={c:null,da:IO(),_upd:now};save();closeSheet();render();toast("Turno riportato come sul foglio");return}
+  leggiTurnoForm();
+  let c;
+  if(TS.stato==="off")c="OFF";else if(TS.stato==="no")c="-";else if(TS.stato==="?")c="?";
+  else{
+    const ok=TS.blocchi.filter(B=>B.da&&B.a);
+    if(!ok.length){toast("Metti inizio e fine del turno");return}
+    c=ok.map(B=>`${B.da}-${B.a}${B.nota?" "+B.nota.replace(/[;@|]/g," "):""}@${B.sede||"BARI"}`).join("; ");
+  }
+  const origC=cella((s.orig[TS.n]||[])[TS.i]), nuovaC=cella(c);
+  const uguale=JSON.stringify(origC)===JSON.stringify(nuovaC);
+  const prima=st.var[k]&&st.var[k].c!=null;
+  if(uguale){if(prima)st.var[k]={c:null,da:IO(),_upd:now}}
+  else if(!prima||st.var[k].c!==c)st.var[k]={c,da:IO(),_upd:now};
+  // orari reali per fascia
+  if(TS.stato==="ok")TS.blocchi.forEach((B,bi)=>{const rk=rkey(s,TS.i,bi,TS.n),old=st.reale[rk];
+    if(B.rin&&B.rout||B.rnota){const v={in:B.rin,out:B.rout,nota:B.rnota,da:IO(),_upd:now};if(!old||old.in!==v.in||old.out!==v.out||(old.nota||"")!==v.nota)st.reale[rk]=v}
+    else if(old&&(old.in||old.nota))st.reale[rk]={_upd:now}});
+  save();closeSheet();render();toast("Salvato: lo vedono tutti i tecnici");
+}
+
+/* ---------- rendiconto ore (per la segreteria) ---------- */
+const RD={p:"",dal:"",al:""};
+const lunedi=d=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()-((x.getDay()+6)%7));return x};
+const piu=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const dmy=d=>pad(d.getDate())+"/"+pad(d.getMonth()+1)+"/"+d.getFullYear();
+const isoD=t=>{const [y,m,g]=t.split("-").map(Number);return new Date(y,m-1,g)};
+function righeRend(p,dal,al){
+  const out=[];
+  settimane().forEach(s=>{for(let i=0;i<7;i++){const d=dataDi(s,i),di=iso(d);if(di<dal||di>al)continue;
+    const c=cella((s.persone[p]||[])[i]), og=cella((s.orig[p]||[])[i]), cor=s.mod[p+"|"+i];
+    const ogMin=og.blocchi.reduce((t,b)=>t+b.a-b.da,0), ogTxt=String((s.orig[p]||[])[i]||"-").replace(/@[A-Z,]+/g,"").replace(/\|/g," ");
+    if(c.stato!=="ok"){out.push({d,i,bi:0,tipo:c.stato,ass:0,real:0,og:ogMin,cor,ogTxt});continue}
+    c.blocchi.forEach((b,bi)=>{const r=st.reale[rkey(s,i,bi,p)],rm=realeMin(r);
+      out.push({d,i,bi,tipo:"ok",b,ass:b.a-b.da,real:rm===null?b.a-b.da:rm,segnato:rm!==null,r,og:bi===0?ogMin:0,cor:bi===0?cor:null,ogTxt})});
+  }});
+  return out.sort((a,b)=>a.d-b.d||a.bi-b.bi);
+}
+const h2=m=>(m<0?"-":"")+Math.floor(Math.abs(m)/60)+":"+pad(Math.abs(m)%60);
+const diffTxt=m=>m?`<span class="${m>0?"piu":"meno"}">${m>0?"+":""}${h2(m)}</span>`:"0:00";
+function sommaRend(R){const T={og:0,ass:0,real:0,piu:0,meno:0,mancano:0};
+  R.forEach(r=>{T.og+=r.og;T.ass+=r.ass;T.real+=r.real;const df=r.real-r.ass;if(df>0)T.piu+=df;else T.meno+=df;if(r.tipo==="ok"&&!r.segnato)T.mancano++});return T}
+function rendHTML(){
+  if(!RD.p)RD.p=IO();
+  if(!RD.dal){const s=settimane()[corrente];const a=s?dataDi(s,0):lunedi(new Date());RD.dal=iso(a);RD.al=iso(piu(a,6))}
+  const R=righeRend(RD.p,RD.dal,RD.al),T=sommaRend(R);
+  const oggi=new Date(),lu=lunedi(oggi),m0=new Date(oggi.getFullYear(),oggi.getMonth(),1),m1=new Date(oggi.getFullYear(),oggi.getMonth()+1,0),p0=new Date(oggi.getFullYear(),oggi.getMonth()-1,1),p1=new Date(oggi.getFullYear(),oggi.getMonth(),0);
+  const per=[["Questa settimana",lu,piu(lu,6)],["Settimana scorsa",piu(lu,-7),piu(lu,-1)],["Questo mese",m0,m1],["Mese scorso",p0,p1]];
+  const riga=r=>{const d=r.d,g=GIORNI[d.getDay()].slice(0,3)+" "+d.getDate()+"/"+(d.getMonth()+1);
+    if(r.tipo!=="ok")return `<tr><td>${g}</td><td>${r.tipo==="off"?"Riposo":r.tipo==="?"?"Da definire":"Non in turno"}${r.cor?` <span class="corr">✎ foglio: ${esc(r.ogTxt)}</span>`:""}</td><td></td><td></td><td class="n">0:00</td><td class="n">0:00</td><td class="n">${diffTxt(0)}</td><td></td></tr>`;
+    const df=r.real-r.ass;
+    return `<tr><td>${r.bi?"":g}</td><td class="mono">${fmt(r.b.da)}–${fmt(r.b.a)}${r.b.nota?` <small>${esc(r.b.nota)}</small>`:""}${r.cor?`<br><span class="corr">✎ foglio: ${esc(r.ogTxt)}</span>`:""}</td>
+      <td class="n">${r.segnato?esc(r.r.in):'<span class="manca">–</span>'}</td><td class="n">${r.segnato?esc(r.r.out):'<span class="manca">–</span>'}</td>
+      <td class="n">${h2(r.ass)}</td><td class="n">${h2(r.real)}${r.segnato?"":'<br><span class="manca">non segnato</span>'}</td><td class="n">${diffTxt(df)}</td><td>${r.r&&r.r.nota?esc(r.r.nota):""}</td></tr>`};
+  return `<div class="panel noprint"><h3>Rendiconto ore</h3>
+      <div class="row"><label class="fld" style="flex:1">Tecnico<select id="rd-p">${TECNICI().map(n=>`<option value="${esc(n)}"${n===RD.p?" selected":""}>${esc(nomeCorto(n))}</option>`).join("")}</select></label>
+      <label class="fld" style="flex:1">Dal<input type="date" id="rd-dal" value="${RD.dal}"></label><label class="fld" style="flex:1">Al<input type="date" id="rd-al" value="${RD.al}"></label></div>
+      <div class="seg2">${per.map(([l,a,b])=>`<button type="button" class="btn sm" data-act="rper" data-dal="${iso(a)}" data-al="${iso(b)}" aria-pressed="${RD.dal===iso(a)&&RD.al===iso(b)}">${l}</button>`).join("")}</div></div>
+    <div class="panel"><h3>${esc(nomeCorto(RD.p))} · dal ${dmy(isoD(RD.dal))} al ${dmy(isoD(RD.al))}</h3>
+      <div class="tiles">
+        <div class="tile"><span class="label">Sul foglio</span><b class="mono">${h2(T.og)}</b><span class="sub">turni come li ha fatti Concetta</span></div>
+        <div class="tile"><span class="label">Assegnate</span><b class="mono">${h2(T.ass)}</b><span class="sub">con le correzioni</span></div>
+        <div class="tile"><span class="label">Lavorate</span><b class="mono">${h2(T.real)}</b><span class="sub">ingresso–uscita reali</span></div>
+        <div class="tile"><span class="label">Ore in più</span><b class="mono piu">${h2(T.piu)}</b><span class="sub">${T.meno?"ore in meno "+h2(-T.meno)+" · ":""}differenza ${h2(T.real-T.ass)}</span></div>
+      </div>
+      ${T.mancano?`<p class="hint">${T.mancano} ${T.mancano===1?"turno senza":"turni senza"} ingresso e uscita reali: per ora contano come assegnati. Segnali toccando il nome nella fascia tecnici.</p>`:""}
+      ${R.length?`<div class="scroll"><table class="rend"><thead><tr><th>Giorno</th><th>Turno assegnato</th><th>Ingresso</th><th>Uscita</th><th>Assegnate</th><th>Lavorate</th><th>Differenza</th><th>Note</th></tr></thead>
+        <tbody>${R.map(riga).join("")}<tr class="tot"><td colspan="4">Totale</td><td class="n">${h2(T.ass)}</td><td class="n">${h2(T.real)}</td><td class="n">${diffTxt(T.real-T.ass)}</td><td></td></tr></tbody></table></div>`:`<p class="none">Nessun turno caricato in queste date.</p>`}
+      <div class="row noprint"><button type="button" class="btn pri" data-act="rxls">Scarica Excel</button><button type="button" class="btn" data-act="rshare">Condividi</button><button type="button" class="btn" data-act="rprint">Stampa / PDF</button></div></div>`;
+}
+function rendFile(){
+  const R=righeRend(RD.p,RD.dal,RD.al),T=sommaRend(R),dec=m=>(m/60).toFixed(2).replace(".",",");
+  const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+  const L=[["Rendiconto ore",nomeCorto(RD.p)],["Periodo","dal "+dmy(isoD(RD.dal))+" al "+dmy(isoD(RD.al))],[],
+    ["Data","Giorno","Turno assegnato","Sul foglio","Ingresso","Uscita","Ore assegnate","Ore lavorate","Differenza","Ore assegnate (dec.)","Ore lavorate (dec.)","Differenza (dec.)","Note"]];
+  R.forEach(r=>{const d=r.d;const base=[dmy(d),GIORNI[d.getDay()]];
+    if(r.tipo!=="ok")L.push([...base,r.tipo==="off"?"Riposo":r.tipo==="?"?"Da definire":"Non in turno",r.cor?r.ogTxt:"","","","0:00","0:00","0:00","0","0","0",""]);
+    else{const df=r.real-r.ass;L.push([...base,fmt(r.b.da)+"-"+fmt(r.b.a)+(r.b.nota?" "+r.b.nota:""),r.cor?r.ogTxt:"",r.segnato?r.r.in:"",r.segnato?r.r.out:"",h2(r.ass),h2(r.real),h2(df),dec(r.ass),dec(r.real),dec(df),((r.r&&r.r.nota||"")+(r.segnato?"":" (orario reale non segnato)")).trim()])}});
+  L.push([],["Totale","","","","","",h2(T.ass),h2(T.real),h2(T.real-T.ass),dec(T.ass),dec(T.real),dec(T.real-T.ass),""],["Ore sul foglio",h2(T.og)],["Ore in più",h2(T.piu)],["Ore in meno",h2(-T.meno)]);
+  const txt="\ufeff"+L.map(r=>r.map(q).join(";")).join("\r\n");
+  const nome="rendiconto_"+nomeCorto(RD.p)+"_"+RD.dal+"_"+RD.al+".csv";
+  return {blob:new Blob([txt],{type:"text/csv;charset=utf-8"}),nome};
+}
+function aggiornaRend(){$("#rendwrap").innerHTML=rendHTML()}
+
 /* note tra tecnici */
 function apriNota(id,k){
   const n=id?st.note[id]:null; k=n?n.k:k;
-  const [wid,gi]=k.split("|"), s=st.settimane.find(x=>x.id===wid), i=+gi, d=s?dataDi(s,i):null;
+  const [wid,gi]=k.split("|"), s=settimane().find(x=>x.id===wid), i=+gi, d=s?dataDi(s,i):null;
   const inTurno=s?TECNICI().filter(t=>t!==IO()&&s.persone[t]&&cella(s.persone[t][i]).stato==="ok"):[];
   const per=n?(n.per||""):(inTurno.length===1?inTurno[0]:"");
   openSheet(sheetHead(n?"Modifica nota":"Nuova nota")+`
@@ -680,6 +835,7 @@ function unisci(R,L){
   const byId=new Map();[...(R.settimane||[]),...(L.settimane||[])].forEach(w=>{const o=byId.get(w.id);if(!o||(w._upd||0)>(o._upd||0))byId.set(w.id,w)});
   M.settimane=[...byId.values()];
   M.reale=Object.assign({},R.reale||{});Object.entries(L.reale||{}).forEach(([k,v])=>{if(!M.reale[k]||(v._upd||0)>(M.reale[k]._upd||0))M.reale[k]=v});
+  M.var=Object.assign({},R.var||{});Object.entries(L.var||{}).forEach(([k,v])=>{if(!M.var[k]||(v._upd||0)>(M.var[k]._upd||0))M.var[k]=v});
   M.note=Object.assign({},R.note||{});Object.entries(L.note||{}).forEach(([k,v])=>{if(!M.note[k]||(v._upd||0)>(M.note[k]._upd||0))M.note[k]=v});
   M._upd=Math.max(R._upd||0,L._upd||0);return M;
 }
@@ -696,7 +852,7 @@ async function syncNow(quiet){
     if(f){let t=f.content;if(f.truncated)t=await(await fetch(f.raw_url)).text();try{remoto=JSON.parse(t).data}catch(e){}}
     const M=remoto?unisci(remoto,st):st, sM=JSON.stringify(M);
     const cambiaLocale=sM!==JSON.stringify(st), cambiaRemoto=!remoto||sM!==JSON.stringify(remoto);
-    if(cambiaLocale){st=M;try{localStorage.setItem(KEY,sM)}catch(e){}if(!sheetOpen())render();if(!quiet)toast("Aggiornato dagli altri dispositivi")}
+    if(cambiaLocale){st=M;invalida();try{localStorage.setItem(KEY,sM)}catch(e){}if(!sheetOpen())render();if(!quiet)toast("Aggiornato dagli altri dispositivi")}
     if(cambiaRemoto){const u=await fetch("https://api.github.com/gists/"+syncCfg().gist,{method:"PATCH",headers:hdr(),body:JSON.stringify({files:{[SYNC_FILE]:{content:payload()}}})});
       if(!u.ok)throw new Error("invio fallito ("+u.status+")");if(!quiet)toast("Sincronizzato")}
     else if(!quiet&&!cambiaLocale)toast("Già tutto allineato");
@@ -731,6 +887,17 @@ document.addEventListener("click",async e=>{
   else if(a==="reale")apriReale(b.dataset.k,+b.dataset.da,+b.dataset.a);
   else if(a==="rsave"){st.reale[b.dataset.k]={in:$("#r-in").value,out:$("#r-out").value,nota:$("#r-nota").value.trim(),_upd:Date.now()};save();closeSheet();render();toast("Segnato")}
   else if(a==="rdel"){st.reale[b.dataset.k]={_upd:Date.now()};save();closeSheet();render()}
+  else if(a==="rper"){RD.dal=b.dataset.dal;RD.al=b.dataset.al;aggiornaRend()}
+  else if(a==="rxls"){const f=rendFile(),u=URL.createObjectURL(f.blob),l=document.createElement("a");l.href=u;l.download=f.nome;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);toast("Scaricato: "+f.nome)}
+  else if(a==="rshare"){const f=rendFile(),file=new File([f.blob],f.nome,{type:"text/csv"});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:"Rendiconto ore "+nomeCorto(RD.p)})}catch(err){}}else toast("Condivisione non disponibile qui: usa Scarica Excel")}
+  else if(a==="rprint")window.print();
+  else if(a==="turno")apriTurno(b.dataset.n,b.dataset.w,+b.dataset.i);
+  else if(a==="tstato"){leggiTurnoForm();TS.stato=b.dataset.v;if(TS.stato==="ok"&&!TS.blocchi.length)TS.blocchi.push({da:"",a:"",sede:"BARI",nota:"",rin:"",rout:"",rnota:""});const s=settimane().find(x=>x.id===TS.wid);disegnaTurno(s,String((s.orig[TS.n]||[])[TS.i]||"-"),s.mod[TS.n+"|"+TS.i])}
+  else if(a==="tadd"||a==="tdel"){leggiTurnoForm();if(a==="tadd")TS.blocchi.push({da:"",a:"",sede:"BARI",nota:"",rin:"",rout:"",rnota:""});else TS.blocchi.splice(+b.dataset.k,1);const s=settimane().find(x=>x.id===TS.wid);disegnaTurno(s,String((s.orig[TS.n]||[])[TS.i]||"-"),s.mod[TS.n+"|"+TS.i])}
+  else if(a==="tcome"){const el=document.querySelectorAll(".tb")[+b.dataset.k];el.querySelector('[data-f="rin"]').value=el.querySelector('[data-f="da"]').value;el.querySelector('[data-f="rout"]').value=el.querySelector('[data-f="a"]').value}
+  else if(a==="tsave")salvaTurno(false);
+  else if(a==="treset")salvaTurno(true);
   else if(a==="nota")apriNota(b.dataset.id||"",b.dataset.k||"");
   else if(a==="nsave"){const t=$("#n-t").value.trim();if(!t){toast("Scrivi la nota");return}
     st.note=st.note||{};const id=b.dataset.id||("n"+Date.now().toString(36)+Math.random().toString(36).slice(2,6)), old=st.note[id], now=Date.now();
@@ -752,6 +919,8 @@ $("#b-ins").addEventListener("click",menuInserisci);
 $("#b-set").addEventListener("click",impostazioni);
 $("#weeknav").addEventListener("click",e=>{const b=e.target.closest("button");if(b){corrente=+b.dataset.k;render()}});
 $("#statbtn").addEventListener("click",e=>{const p=$("#stats"),apri=p.hidden;p.hidden=!apri;e.currentTarget.setAttribute("aria-expanded",apri);e.currentTarget.textContent=apri?"Chiudi statistiche":"Le mie statistiche";if(apri)p.innerHTML=statsHTML(new Date())});
+$("#rendbtn").addEventListener("click",e=>{const p=$("#rendwrap"),apri=p.hidden;p.hidden=!apri;e.currentTarget.setAttribute("aria-expanded",apri);e.currentTarget.textContent=apri?"Chiudi rendiconto":"Rendiconto ore";if(apri){RD.dal="";aggiornaRend()}});
+$("#rendwrap").addEventListener("change",e=>{if(e.target.id==="rd-p")RD.p=e.target.value;else if(e.target.id==="rd-dal")RD.dal=e.target.value;else if(e.target.id==="rd-al")RD.al=e.target.value;else return;if(RD.al<RD.dal)RD.al=RD.dal;aggiornaRend()});
 $("#stats").addEventListener("click",e=>{const b=e.target.closest("button[data-p]");if(b){periodo=b.dataset.p;$("#stats").innerHTML=statsHTML(new Date())}});
 
 function chiedeChiSei(){
