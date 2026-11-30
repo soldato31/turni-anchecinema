@@ -247,7 +247,7 @@ table.ed textarea{min-height:34px;font-family:var(--mono);font-size:12px}
   <section class="card" id="todo" hidden></section>
   <button type="button" class="statbtn" id="statbtn" aria-expanded="false" aria-controls="stats">Le mie statistiche</button>
   <section class="stats" id="stats" hidden></section>
-  <button type="button" class="statbtn" id="rendbtn" aria-expanded="false" aria-controls="rendwrap">Rendiconto ore</button>
+  <button type="button" class="statbtn" id="rendbtn" aria-expanded="false" aria-controls="rendwrap">Il mio rendiconto ore</button>
   <section class="stats" id="rendwrap" hidden></section>
   <footer id="foot"></footer>
 </div>
@@ -674,7 +674,7 @@ const diffTxt=m=>m?`<span class="${m>0?"piu":"meno"}">${m>0?"+":""}${h2(m)}</spa
 function sommaRend(R){const T={og:0,ass:0,real:0,piu:0,meno:0,mancano:0};
   R.forEach(r=>{T.og+=r.og;T.ass+=r.ass;T.real+=r.real;const df=r.real-r.ass;if(df>0)T.piu+=df;else T.meno+=df;if(r.tipo==="ok"&&!r.segnato)T.mancano++});return T}
 function rendHTML(){
-  if(!RD.p)RD.p=IO();
+  RD.p=IO(); // il rendiconto è personale: solo le ore di chi usa l'app
   if(!RD.dal){const s=settimane()[corrente];const a=s?dataDi(s,0):lunedi(new Date());RD.dal=iso(a);RD.al=iso(piu(a,6))}
   const R=righeRend(RD.p,RD.dal,RD.al),T=sommaRend(R);
   const oggi=new Date(),lu=lunedi(oggi),m0=new Date(oggi.getFullYear(),oggi.getMonth(),1),m1=new Date(oggi.getFullYear(),oggi.getMonth()+1,0),p0=new Date(oggi.getFullYear(),oggi.getMonth()-1,1),p1=new Date(oggi.getFullYear(),oggi.getMonth(),0);
@@ -685,9 +685,9 @@ function rendHTML(){
     return `<tr><td>${r.bi?"":g}</td><td class="mono">${fmt(r.b.da)}–${fmt(r.b.a)}${r.b.nota?` <small>${esc(r.b.nota)}</small>`:""}${r.cor?`<br><span class="corr">✎ foglio: ${esc(r.ogTxt)}</span>`:""}</td>
       <td class="n">${r.segnato?esc(r.r.in):'<span class="manca">–</span>'}</td><td class="n">${r.segnato?esc(r.r.out):'<span class="manca">–</span>'}</td>
       <td class="n">${h2(r.ass)}</td><td class="n">${h2(r.real)}${r.segnato?"":'<br><span class="manca">non segnato</span>'}</td><td class="n">${diffTxt(df)}</td><td>${r.r&&r.r.nota?esc(r.r.nota):""}</td></tr>`};
-  return `<div class="panel noprint"><h3>Rendiconto ore</h3>
-      <div class="row"><label class="fld" style="flex:1">Tecnico<select id="rd-p">${TECNICI().map(n=>`<option value="${esc(n)}"${n===RD.p?" selected":""}>${esc(nomeCorto(n))}</option>`).join("")}</select></label>
-      <label class="fld" style="flex:1">Dal<input type="date" id="rd-dal" value="${RD.dal}"></label><label class="fld" style="flex:1">Al<input type="date" id="rd-al" value="${RD.al}"></label></div>
+  return `<div class="panel noprint"><h3>Il mio rendiconto ore</h3>
+      <p class="hint">Personale: contiene solo le tue ore, da mandare in segreteria.</p>
+      <div class="row"><label class="fld" style="flex:1">Dal<input type="date" id="rd-dal" value="${RD.dal}"></label><label class="fld" style="flex:1">Al<input type="date" id="rd-al" value="${RD.al}"></label></div>
       <div class="seg2">${per.map(([l,a,b])=>`<button type="button" class="btn sm" data-act="rper" data-dal="${iso(a)}" data-al="${iso(b)}" aria-pressed="${RD.dal===iso(a)&&RD.al===iso(b)}">${l}</button>`).join("")}</div></div>
     <div class="panel"><h3>${esc(nomeCorto(RD.p))} · dal ${dmy(isoD(RD.dal))} al ${dmy(isoD(RD.al))}</h3>
       <div class="tiles">
@@ -919,8 +919,8 @@ $("#b-ins").addEventListener("click",menuInserisci);
 $("#b-set").addEventListener("click",impostazioni);
 $("#weeknav").addEventListener("click",e=>{const b=e.target.closest("button");if(b){corrente=+b.dataset.k;render()}});
 $("#statbtn").addEventListener("click",e=>{const p=$("#stats"),apri=p.hidden;p.hidden=!apri;e.currentTarget.setAttribute("aria-expanded",apri);e.currentTarget.textContent=apri?"Chiudi statistiche":"Le mie statistiche";if(apri)p.innerHTML=statsHTML(new Date())});
-$("#rendbtn").addEventListener("click",e=>{const p=$("#rendwrap"),apri=p.hidden;p.hidden=!apri;e.currentTarget.setAttribute("aria-expanded",apri);e.currentTarget.textContent=apri?"Chiudi rendiconto":"Rendiconto ore";if(apri){RD.dal="";aggiornaRend()}});
-$("#rendwrap").addEventListener("change",e=>{if(e.target.id==="rd-p")RD.p=e.target.value;else if(e.target.id==="rd-dal")RD.dal=e.target.value;else if(e.target.id==="rd-al")RD.al=e.target.value;else return;if(RD.al<RD.dal)RD.al=RD.dal;aggiornaRend()});
+$("#rendbtn").addEventListener("click",e=>{const p=$("#rendwrap"),apri=p.hidden;p.hidden=!apri;e.currentTarget.setAttribute("aria-expanded",apri);e.currentTarget.textContent=apri?"Chiudi rendiconto":"Il mio rendiconto ore";if(apri){RD.dal="";aggiornaRend()}});
+$("#rendwrap").addEventListener("change",e=>{if(e.target.id==="rd-dal")RD.dal=e.target.value;else if(e.target.id==="rd-al")RD.al=e.target.value;else return;if(RD.al<RD.dal)RD.al=RD.dal;aggiornaRend()});
 $("#stats").addEventListener("click",e=>{const b=e.target.closest("button[data-p]");if(b){periodo=b.dataset.p;$("#stats").innerHTML=statsHTML(new Date())}});
 
 function chiedeChiSei(){
