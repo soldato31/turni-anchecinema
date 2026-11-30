@@ -136,6 +136,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .dnav button.oggi{border-color:var(--accent)}
 .dnav button .dot{position:absolute;top:3px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
 .dnav .arr{font-size:18px}
+.wa{white-space:pre-wrap;font:13px/1.45 var(--body);background:#e7fbe4;color:#111;border-radius:10px;padding:10px 12px;margin:8px 0 0}
+.btn.wabtn{background:#25d366;color:#fff;border-color:#25d366}
 .nota-f{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:var(--muted);flex-wrap:wrap}
 .next .avviso{background:rgba(255,255,255,.92);color:#1d1a1f;border-radius:8px;padding:8px 10px;font-weight:600;font-size:14px;justify-self:start;border:0;cursor:pointer;text-align:left}
 .real{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;border-top:1px dashed var(--line);padding-top:10px}
@@ -733,7 +735,8 @@ function rendHTML(){
       ${T.mancano?`<p class="hint">${T.mancano} ${T.mancano===1?"turno senza":"turni senza"} ingresso e uscita reali: per ora contano come assegnati. Segnali toccando il nome nella fascia tecnici.</p>`:""}
       ${R.length?`<div class="scroll"><table class="rend"><thead><tr><th>Giorno</th><th>Turno assegnato</th><th>Ingresso</th><th>Uscita</th><th>Assegnate</th><th>Lavorate</th><th>Differenza</th><th>Note</th></tr></thead>
         <tbody>${R.map(riga).join("")}<tr class="tot"><td colspan="4">Totale</td><td class="n">${h2(T.ass)}</td><td class="n">${h2(T.real)}</td><td class="n">${diffTxt(T.real-T.ass)}</td><td></td></tr></tbody></table></div>`:`<p class="none">Nessun turno caricato in queste date.</p>`}
-      <div class="row noprint"><button type="button" class="btn pri" data-act="rxls">Scarica Excel</button><button type="button" class="btn" data-act="rshare">Condividi</button><button type="button" class="btn" data-act="rprint">Stampa / PDF</button></div></div>`;
+      <div class="row noprint"><button type="button" class="btn pri" data-act="rxls">Scarica Excel</button><button type="button" class="btn wabtn" data-act="rshare">WhatsApp a ${esc(segr().nome)}</button><button type="button" class="btn" data-act="rprint">Stampa / PDF</button><button type="button" class="btn ghost sm" data-act="rsegr">${segr().tel?"Cambia numero":"Imposta numero"}</button></div>
+      <details class="noprint"><summary>Anteprima messaggio WhatsApp</summary><pre class="wa">${esc(rendTesto())}</pre></details></div>`;
 }
 function rendFile(){
   const R=righeRend(RD.p,RD.dal,RD.al),T=sommaRend(R),dec=m=>(m/60).toFixed(2).replace(".",",");
@@ -748,6 +751,25 @@ function rendFile(){
   const nome="rendiconto_"+nomeCorto(RD.p)+"_"+RD.dal+"_"+RD.al+".csv";
   return {blob:new Blob([txt],{type:"text/csv;charset=utf-8"}),nome};
 }
+/* messaggio WhatsApp per la segreteria */
+const segr=()=>Object.assign({nome:"Concetta",tel:""},st.cfg.segr||{});
+function rendTesto(){
+  const R=righeRend(RD.p,RD.dal,RD.al),T=sommaRend(R),S=segr();
+  const giorni=R.filter(r=>r.tipo==="ok").map(r=>{const d=r.d,g=r.bi?"         ":GIORNI[d.getDay()].slice(0,3)+" "+d.getDate()+"/"+(d.getMonth()+1);const df=r.real-r.ass;
+    return `${g}  ${fmt(r.b.da)}-${fmt(r.b.a)}`+(r.segnato?(r.r.in!==fmt(r.b.da)||r.r.out!==fmt(r.b.a)?` → ${r.r.in}-${r.r.out}`:"")+(df?` (${df>0?"+":""}${h2(df)})`:" ✓"):"")+(r.r&&r.r.nota?` · ${r.r.nota}`:"")});
+  const df=T.real-T.ass;
+  return `Ciao ${S.nome}, sono ${nomeCorto(RD.p)}.\nTi mando il rendiconto ore dal ${dmy(isoD(RD.dal))} al ${dmy(isoD(RD.al))}.\n\n`+
+    (giorni.length?giorni.join("\n"):"Nessun turno in queste date.")+
+    `\n\n*Ore assegnate:* ${h2(T.ass)}\n*Ore lavorate:* ${h2(T.real)}\n*Differenza:* ${df>0?"+":""}${h2(df)}\n*Straordinario:* ${T.piu?"+":""}${h2(T.piu)}`+(T.meno?`\n*Ore in meno:* ${h2(-T.meno)}`:"")+
+    (T.mancano?`\n\n(✓ = orario rispettato; ${T.mancano} ${T.mancano===1?"turno senza orario reale segnato, contato":"turni senza orario reale segnato, contati"} come assegnati)`:"")+`\n\nGrazie, ${nomeCorto(RD.p)}`;
+}
+function apriWhatsApp(){const S=segr(),n=(S.tel||"").replace(/\D/g,""),num=n?(n.length<=10?"39"+n:n):"";
+  window.open("https://wa.me/"+num+"?text="+encodeURIComponent(rendTesto()),"_blank")}
+function segrForm(){const S=segr();
+  openSheet(sheetHead("WhatsApp della segreteria")+`<p class="hint">Il numero vale per tutti i tecnici: lo imposti una volta e il tasto «WhatsApp» apre la chat già scritta.</p>
+    <div class="row"><label class="fld" style="flex:1">Nome<input id="sg-nome" value="${esc(S.nome)}"></label><label class="fld" style="flex:1">Numero WhatsApp<input id="sg-tel" inputmode="tel" placeholder="es. 333 1234567" value="${esc(S.tel)}"></label></div>
+    <details><summary>Anteprima del messaggio</summary><pre class="wa">${esc(rendTesto())}</pre></details>
+    <div class="row"><button type="button" class="btn pri" data-act="sgsave">Salva e apri WhatsApp</button><button type="button" class="btn" data-act="sgsenza">Apri senza numero (scelgo io il contatto)</button></div>`)}
 function aggiornaRend(){$("#rendwrap").innerHTML=rendHTML()}
 
 /* note tra tecnici */
@@ -924,8 +946,10 @@ document.addEventListener("click",async e=>{
   else if(a==="rdel"){st.reale[b.dataset.k]={_upd:Date.now()};save();closeSheet();render()}
   else if(a==="rper"){RD.dal=b.dataset.dal;RD.al=b.dataset.al;aggiornaRend()}
   else if(a==="rxls"){const f=rendFile(),u=URL.createObjectURL(f.blob),l=document.createElement("a");l.href=u;l.download=f.nome;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);toast("Scaricato: "+f.nome)}
-  else if(a==="rshare"){const f=rendFile(),file=new File([f.blob],f.nome,{type:"text/csv"});
-    if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:"Rendiconto ore "+nomeCorto(RD.p)})}catch(err){}}else toast("Condivisione non disponibile qui: usa Scarica Excel")}
+  else if(a==="rshare"){if(segr().tel)apriWhatsApp();else segrForm()}
+  else if(a==="rsegr")segrForm();
+  else if(a==="sgsave"||a==="sgsenza"){if(a==="sgsave"){st.cfg.segr={nome:$("#sg-nome").value.trim()||"Concetta",tel:$("#sg-tel").value.trim()};st.cfg._upd=Date.now();save()}
+    closeSheet();aggiornaRend();if(a==="sgsenza"){const t=rendTesto();window.open("https://wa.me/?text="+encodeURIComponent(t),"_blank")}else apriWhatsApp()}
   else if(a==="rprint")window.print();
   else if(a==="turno")apriTurno(b.dataset.n,b.dataset.w,+b.dataset.i);
   else if(a==="tstato"){leggiTurnoForm();TS.stato=b.dataset.v;if(TS.stato==="ok"&&!TS.blocchi.length)TS.blocchi.push({da:"",a:"",sede:"BARI",nota:"",rin:"",rout:"",rnota:""});const s=settimane().find(x=>x.id===TS.wid);disegnaTurno(s,String((s.orig[TS.n]||[])[TS.i]||"-"),s.mod[TS.n+"|"+TS.i])}
